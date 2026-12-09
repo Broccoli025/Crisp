@@ -1,4 +1,4 @@
-// 高清屏：给没有 HiDPI 的外接显示器（如 2560×1440）开启清晰的缩放模式。
+// Crisp：给没有 HiDPI 的外接显示器（如 2560×1440）开启清晰的缩放模式。
 // 做法：造一块看不见的高清虚拟屏（画面按 2 倍像素渲染），再让外接显示器镜像显示它，
 // 系统会把 2 倍像素的画面缩小到显示器上，字就既大又清晰（和 Retina 屏的原理一样）。
 // 退出本程序时虚拟屏自动消失，显示器恢复原样。
@@ -26,7 +26,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.title = "高清"
+        if let img = NSImage(systemSymbolName: "sparkles.tv", accessibilityDescription: "Crisp")
+            ?? NSImage(systemSymbolName: "display", accessibilityDescription: "Crisp") {
+            img.isTemplate = true
+            statusItem.button?.image = img
+        } else {
+            statusItem.button?.title = "Crisp"
+        }
+        statusItem.button?.toolTip = "Crisp：外接显示器高清模式"
         NotificationCenter.default.addObserver(self, selector: #selector(screensChanged),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(screensChanged),
@@ -70,7 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let desc = CGVirtualDisplayDescriptor()
         desc.setDispatchQueue(DispatchQueue.main)
-        desc.name = "高清 \(physicalName)"
+        desc.name = "Crisp \(physicalName)"
         desc.maxPixelsWide = UInt32(choices[0].w * 2)
         desc.maxPixelsHigh = UInt32(choices[0].h * 2)
         desc.sizeInMillimeters = mm
@@ -185,7 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         menu.addItem(.separator())
 
-        let toggle = NSMenuItem(title: virtualDisplay != nil ? "暂时关闭高清" : "开启高清",
+        let toggle = NSMenuItem(title: virtualDisplay != nil ? "暂时关闭高清模式" : "开启高清模式",
                                 action: #selector(toggleEnabled), keyEquivalent: "")
         toggle.target = self
         menu.addItem(toggle)

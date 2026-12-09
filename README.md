@@ -1,8 +1,35 @@
-# 高清屏
+<p align="center"><img src="docs/icon.png" width="128" alt="Crisp 图标"></p>
 
-给 Mac 外接的 2560×1440 这类显示器打开清晰的 HiDPI 缩放：字变大，画面也不发虚。
+<h1 align="center">Crisp</h1>
 
-macOS 只给 Retina 屏和 4K 屏提供“更大字体、依然清晰”的缩放模式。2560×1440 的显示器调低分辨率时画面会发虚。这个小程序可以解决这个问题，而且免费。
+<p align="center">给 Mac 外接的 2560×1440 这类显示器打开清晰的 HiDPI 缩放：字变大，画面也不发虚。免费、开源、只有一个菜单栏小图标。</p>
+
+<p align="center"><a href="#english">English</a></p>
+
+---
+
+macOS 只给 Retina 屏和 4K 屏提供“更大字体、依然清晰”的缩放模式。2560×1440 的显示器调低分辨率时画面会发虚。Crisp 可以解决这个问题。
+
+## 下载安装
+
+1. 到 [Releases](../../releases/latest) 下载 `Crisp.zip`，解压后把 `Crisp.app` 拖进“应用程序”文件夹。
+2. 第一次打开时，系统会提示“无法验证开发者”，因为这个 App 没有花钱做苹果的开发者认证。两种解决办法：
+   - 打开“系统设置 → 隐私与安全性”，往下翻，找到 Crisp 那一行，点“仍要打开”；
+   - 或者在“终端”里运行：`xattr -dr com.apple.quarantine /Applications/Crisp.app`
+3. 打开后，菜单栏会出现一个小电视加闪光的图标。
+
+支持 macOS 14 及以上，Apple 芯片和 Intel 芯片的 Mac 都能用。
+
+## 使用
+
+点菜单栏图标，可以：
+
+- 选择“看起来像”的分辨率：2560×1440、2304×1296、2048×1152（推荐）、1920×1080、1600×900。越往下字越大，都是清晰的；
+- 暂时关闭高清模式（显示器恢复原样，程序不退出）；
+- 打开或关闭开机自动启动；
+- 退出（显示器恢复原样）。
+
+拔掉显示器、电脑睡眠再唤醒后，程序会自己重新接上。
 
 ## 原理
 
@@ -11,36 +38,42 @@ macOS 只给 Retina 屏和 4K 屏提供“更大字体、依然清晰”的缩�
 3. 刷新率跟着显示器原来的设置走，测试时 180Hz 没有降低。
 4. 程序一退出，虚拟屏就消失，显示器恢复原样。
 
-## 使用
-
-- 打开后，菜单栏会出现“高清”两个字。点开可以：
-  - 选择“看起来像”的分辨率：2560×1440、2304×1296、2048×1152（推荐）、1920×1080、1600×900；
-  - 暂时关闭高清（显示器恢复原样，程序不退出）；
-  - 打开或关闭开机自动启动；
-  - 退出（显示器恢复原样）。
-- 拔掉显示器、电脑睡眠再唤醒后，程序会自己重新接上。
-- 用命令行打开或关闭开机自动启动：`/Applications/高清屏.app/Contents/MacOS/HiDPI --login-on`（关闭用 `--login-off`）。
-
-## 编译
+## 自己编译
 
 需要先装 Xcode 命令行工具（`xcode-select --install`）。
 
 ```bash
 ./build.sh
-cp -R build/高清屏.app /Applications/
+cp -R build/Crisp.app /Applications/
 ```
-
-## 文件
 
 | 文件 | 作用 |
 |---|---|
 | `main.swift` | 主程序：创建虚拟屏、设置镜像、菜单栏菜单、应对插拔和唤醒 |
 | `Bridge.h` | 声明苹果没有公开的虚拟显示器接口 |
 | `Info.plist` | App 信息（只在菜单栏显示，不出现在程序坞里） |
-| `build.sh` | 编译并打包成 `build/高清屏.app` |
+| `build.sh` | 编译出同时支持 Apple 芯片和 Intel 的版本，打包成 `build/Crisp.app` |
+| `icon/` | 图标的绘制程序 `make_icon.swift` 和生成的 `Crisp.icns` |
 
 ## 注意
 
 - 用的是苹果没有公开的接口，以后 macOS 升级可能会失效。失效时退出程序，显示器就会恢复原样。
-- 在系统设置的“显示器”里，会多出一个叫“高清 显示器名”的显示器，这是那块虚拟屏，属于正常现象。
-- 测试环境：Apple M4，macOS 26.6.2，显示器 2560×1440 @ 180Hz。
+- 在系统设置的“显示器”里，会多出一个叫“Crisp 显示器名”的显示器，这是那块虚拟屏，属于正常现象。
+- 目前一次只处理一台外接显示器（找到的第一台）。
+- 实际测试过的只有：Apple M4，macOS 26.6.2，显示器 2560×1440 @ 180Hz。Intel 芯片和更早的 macOS 版本能编译通过，但没有实机测试过。
+
+---
+
+## English
+
+**Crisp** turns on sharp HiDPI scaling for non-Retina external displays (e.g. 2560×1440) on macOS. You get larger text without blur.
+
+**How it works:** Crisp creates an invisible HiDPI virtual display (via the private `CGVirtualDisplay` API) that renders at 2× pixels. It then mirrors your external display to it, so macOS downsamples the 2× image just like on a Retina screen. Refresh rate is preserved: 180 Hz in testing. When you quit Crisp, the virtual display goes away and your monitor returns to normal.
+
+**Install:** download `Crisp.zip` from Releases and move `Crisp.app` to Applications. The app is ad-hoc signed, not notarized. On first launch, allow it under System Settings → Privacy & Security, or run `xattr -dr com.apple.quarantine /Applications/Crisp.app`. Requires macOS 14+. It is a universal binary for Apple silicon and Intel.
+
+**Use:** click the menu bar icon to pick a "looks like" resolution (2560×1440 down to 1600×900), pause, toggle launch at login, or quit.
+
+**Build:** `./build.sh` (needs Xcode Command Line Tools).
+
+**Caveats:** Crisp relies on a private API and may break in future macOS releases. It handles one external display at a time. It has only been tested on an M4 Mac running macOS 26.6.2.
