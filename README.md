@@ -62,6 +62,10 @@ cp -R build/Crisp.app /Applications/
 - 目前一次只处理一台外接显示器（找到的第一台）。
 - 实际测试过的只有：Apple M4，macOS 26.6.2，显示器 2560×1440 @ 180Hz。Intel 芯片和更早的 macOS 版本能编译通过，但没有实机测试过。
 
+## 许可证
+
+[MIT](LICENSE)：任何人都可以免费使用、修改、再发布，只需保留原作者的版权声明。
+
 ---
 
 ## English
@@ -77,3 +81,5 @@ cp -R build/Crisp.app /Applications/
 **Build:** `./build.sh` (needs Xcode Command Line Tools).
 
 **Caveats:** Crisp relies on a private API and may break in future macOS releases. It handles one external display at a time. It has only been tested on an M4 Mac running macOS 26.6.2.
+
+**License:** [MIT](LICENSE)
