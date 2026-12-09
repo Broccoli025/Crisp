@@ -1,0 +1,4 @@
+build/
+HiDPI
+*.log
+.DS_Store

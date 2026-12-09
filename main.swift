@@ -1,0 +1,253 @@
+// 高清屏：给没有 HiDPI 的外接显示器（如 2560×1440）开启清晰的缩放模式。
+// 做法：造一块看不见的高清虚拟屏（画面按 2 倍像素渲染），再让外接显示器镜像显示它，
+// 系统会把 2 倍像素的画面缩小到显示器上，字就既大又清晰（和 Retina 屏的原理一样）。
+// 退出本程序时虚拟屏自动消失，显示器恢复原样。
+
+import AppKit
+import ServiceManagement
+
+// 可选的“看起来像”分辨率（单位：点；实际渲染是它的 2 倍）
+let choices: [(w: Int, h: Int)] = [(2560, 1440), (2304, 1296), (2048, 1152), (1920, 1080), (1600, 900)]
+let virtualVendor: UInt32 = 0xEEEE
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    var statusItem: NSStatusItem!
+    var virtualDisplay: CGVirtualDisplay?
+    var physicalID: CGDirectDisplayID = 0
+    var physicalName = ""
+    var enabled = true
+    var pendingCheck: DispatchWorkItem?
+    var lastError = ""
+
+    var chosenWidth: Int {
+        get { let v = UserDefaults.standard.integer(forKey: "chosenWidth"); return v == 0 ? 2048 : v }
+        set { UserDefaults.standard.set(newValue, forKey: "chosenWidth") }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem.button?.title = "高清"
+        NotificationCenter.default.addObserver(self, selector: #selector(screensChanged),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(screensChanged),
+            name: NSWorkspace.didWakeNotification, object: nil)
+        setup()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) { teardown() }
+
+    // MARK: 找外接显示器
+
+    func externalDisplays() -> [CGDirectDisplayID] {
+        var count: UInt32 = 0
+        CGGetOnlineDisplayList(0, nil, &count)
+        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        CGGetOnlineDisplayList(count, &ids, &count)
+        return ids.filter { CGDisplayIsBuiltin($0) == 0 && CGDisplayVendorNumber($0) != virtualVendor }
+    }
+
+    func screenName(_ id: CGDirectDisplayID) -> String {
+        for s in NSScreen.screens {
+            if let n = s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+               n.uint32Value == id { return s.localizedName }
+        }
+        return "外接显示器"
+    }
+
+    // MARK: 开启 / 关闭
+
+    func setup() {
+        defer { rebuildMenu() }
+        guard enabled, virtualDisplay == nil else { return }
+        guard let pid = externalDisplays().first else { lastError = "没找到外接显示器"; return }
+        physicalID = pid
+        physicalName = screenName(pid)
+
+        var hz = CGDisplayCopyDisplayMode(pid)?.refreshRate ?? 60
+        if hz <= 0 { hz = 60 }
+        var mm = CGDisplayScreenSize(pid)
+        if mm.width < 10 { mm = CGSize(width: 597, height: 336) }
+
+        let desc = CGVirtualDisplayDescriptor()
+        desc.setDispatchQueue(DispatchQueue.main)
+        desc.name = "高清 \(physicalName)"
+        desc.maxPixelsWide = UInt32(choices[0].w * 2)
+        desc.maxPixelsHigh = UInt32(choices[0].h * 2)
+        desc.sizeInMillimeters = mm
+        desc.vendorID = virtualVendor
+        desc.productID = 0x1440
+        desc.serialNum = pid
+        desc.terminationHandler = { _, _ in }
+
+        guard let vd = CGVirtualDisplay(descriptor: desc) else { lastError = "创建虚拟屏失败"; return }
+        let settings = CGVirtualDisplaySettings()
+        settings.hiDPI = 1
+        settings.modes = choices.map { CGVirtualDisplayMode(width: UInt($0.w), height: UInt($0.h), refreshRate: hz) }
+        guard vd.apply(settings) else { lastError = "虚拟屏设置失败"; return }
+        virtualDisplay = vd
+        lastError = ""
+
+        // 虚拟屏出现需要一点时间，稍等再设分辨率和镜像
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            guard let self, self.virtualDisplay != nil else { return }
+            self.applyMode(width: self.chosenWidth)
+            self.mirror()
+            self.rebuildMenu()
+        }
+    }
+
+    func mirror() {
+        guard let vd = virtualDisplay else { return }
+        let b = CGDisplayBounds(physicalID)
+        var cfg: CGDisplayConfigRef?
+        guard CGBeginDisplayConfiguration(&cfg) == .success else { return }
+        CGConfigureDisplayMirrorOfDisplay(cfg, physicalID, vd.displayID)
+        CGConfigureDisplayOrigin(cfg, vd.displayID, Int32(b.origin.x), Int32(b.origin.y))
+        let r = CGCompleteDisplayConfiguration(cfg, .forSession)
+        if r != .success { lastError = "镜像失败（错误 \(r.rawValue)）" }
+    }
+
+    func hiDPIModes() -> [CGDisplayMode] {
+        guard let vd = virtualDisplay else { return [] }
+        let opts = [kCGDisplayShowDuplicateLowResolutionModes: kCFBooleanTrue] as CFDictionary
+        let all = (CGDisplayCopyAllDisplayModes(vd.displayID, opts) as? [CGDisplayMode]) ?? []
+        return all.filter { $0.pixelWidth == $0.width * 2 }
+    }
+
+    func applyMode(width: Int) {
+        guard let vd = virtualDisplay else { return }
+        guard let m = hiDPIModes().filter({ $0.width == width }).max(by: { $0.refreshRate < $1.refreshRate }) else {
+            lastError = "没有 \(width) 这一档"; return
+        }
+        var cfg: CGDisplayConfigRef?
+        guard CGBeginDisplayConfiguration(&cfg) == .success else { return }
+        CGConfigureDisplayWithDisplayMode(cfg, vd.displayID, m, nil)
+        CGCompleteDisplayConfiguration(cfg, .forSession)
+    }
+
+    func teardown() {
+        guard virtualDisplay != nil else { return }
+        if physicalID != 0 {
+            var cfg: CGDisplayConfigRef?
+            if CGBeginDisplayConfiguration(&cfg) == .success {
+                CGConfigureDisplayMirrorOfDisplay(cfg, physicalID, kCGNullDirectDisplay)
+                CGCompleteDisplayConfiguration(cfg, .forSession)
+            }
+        }
+        virtualDisplay = nil   // 释放后虚拟屏自动消失
+    }
+
+    // 显示器插拔、睡眠唤醒后检查一遍
+    @objc func screensChanged() {
+        pendingCheck?.cancel()
+        let item = DispatchWorkItem { [weak self] in self?.check() }
+        pendingCheck = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: item)
+    }
+
+    func check() {
+        let ext = externalDisplays()
+        if let vd = virtualDisplay {
+            if !ext.contains(physicalID) {
+                teardown()                       // 显示器拔掉了
+            } else if CGDisplayMirrorsDisplay(physicalID) != vd.displayID {
+                mirror()                         // 镜像被打断，重新接上
+            }
+        } else if enabled && !ext.isEmpty {
+            setup()                              // 显示器插回来了
+        }
+        rebuildMenu()
+    }
+
+    // MARK: 菜单
+
+    func rebuildMenu() {
+        let menu = NSMenu()
+        let head: String
+        if virtualDisplay != nil { head = "已开启：\(physicalName)" }
+        else if !enabled { head = "已关闭（显示器为原样）" }
+        else { head = lastError.isEmpty ? "未开启" : lastError }
+        menu.addItem(NSMenuItem(title: head, action: nil, keyEquivalent: ""))
+        menu.addItem(.separator())
+
+        let currentW = virtualDisplay.flatMap { CGDisplayCopyDisplayMode($0.displayID)?.width } ?? chosenWidth
+        let available = Set(hiDPIModes().map { $0.width })
+        for c in choices {
+            var title = "看起来像 \(c.w)×\(c.h)"
+            if c.w == 2560 { title += "（字最小）" }
+            if c.w == 2048 { title += "（推荐）" }
+            let it = NSMenuItem(title: title, action: #selector(pick(_:)), keyEquivalent: "")
+            it.target = self
+            it.tag = c.w
+            it.state = (virtualDisplay != nil && c.w == currentW) ? .on : .off
+            if virtualDisplay != nil && !available.isEmpty && !available.contains(c.w) { it.action = nil }
+            menu.addItem(it)
+        }
+        menu.addItem(.separator())
+
+        let toggle = NSMenuItem(title: virtualDisplay != nil ? "暂时关闭高清" : "开启高清",
+                                action: #selector(toggleEnabled), keyEquivalent: "")
+        toggle.target = self
+        menu.addItem(toggle)
+
+        let login = NSMenuItem(title: "开机自动启动", action: #selector(toggleLogin), keyEquivalent: "")
+        login.target = self
+        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        menu.addItem(login)
+
+        menu.addItem(.separator())
+        let quit = NSMenuItem(title: "退出（显示器恢复原样）", action: #selector(quit), keyEquivalent: "q")
+        quit.target = self
+        menu.addItem(quit)
+        statusItem.menu = menu
+    }
+
+    @objc func pick(_ sender: NSMenuItem) {
+        chosenWidth = sender.tag
+        if virtualDisplay == nil { enabled = true; setup() } else { applyMode(width: sender.tag); rebuildMenu() }
+    }
+
+    @objc func toggleEnabled() {
+        if virtualDisplay != nil { enabled = false; teardown() } else { enabled = true; setup() }
+        rebuildMenu()
+    }
+
+    @objc func toggleLogin() {
+        do {
+            if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
+            else { try SMAppService.mainApp.register() }
+        } catch { lastError = "开机启动设置失败" }
+        rebuildMenu()
+    }
+
+    @objc func quit() { NSApp.terminate(nil) }
+}
+
+// 命令行开关：--login-on / --login-off 设置开机自动启动后直接退出（不改动显示器）
+let args = CommandLine.arguments
+if args.contains("--login-on") || args.contains("--login-off") {
+    do {
+        if args.contains("--login-on") { try SMAppService.mainApp.register() }
+        else { try SMAppService.mainApp.unregister() }
+        print(SMAppService.mainApp.status == .enabled ? "开机自动启动：已打开" : "开机自动启动：已关闭")
+        exit(0)
+    } catch {
+        print("设置失败：\(error)")
+        exit(1)
+    }
+}
+
+// 退出信号（如 Ctrl+C、kill）时也恢复显示器
+var signalSources: [DispatchSourceSignal] = []
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.setActivationPolicy(.accessory)
+for sig in [SIGINT, SIGTERM] {
+    signal(sig, SIG_IGN)
+    let src = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+    src.setEventHandler { NSApp.terminate(nil) }
+    src.resume()
+    signalSources.append(src)
+}
+app.run()
