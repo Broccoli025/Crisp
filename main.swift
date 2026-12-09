@@ -6,7 +6,7 @@
 import AppKit
 import ServiceManagement
 
-// 可选的“看起来像”分辨率（单位：点；实际渲染是它的 2 倍）
+// 可选的缩放分辨率（单位：点；实际渲染是它的 2 倍）
 let choices: [(w: Int, h: Int)] = [(2560, 1440), (2304, 1296), (2048, 1152), (1920, 1080), (1600, 900)]
 let virtualVendor: UInt32 = 0xEEEE
 
@@ -66,7 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func setup() {
         defer { rebuildMenu() }
         guard enabled, virtualDisplay == nil else { return }
-        guard let pid = externalDisplays().first else { lastError = "没找到外接显示器"; return }
+        guard let pid = externalDisplays().first else { lastError = "未检测到外接显示器"; return }
         physicalID = pid
         physicalName = screenName(pid)
 
@@ -171,18 +171,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func rebuildMenu() {
         let menu = NSMenu()
         let head: String
-        if virtualDisplay != nil { head = "已开启：\(physicalName)" }
-        else if !enabled { head = "已关闭（显示器为原样）" }
-        else { head = lastError.isEmpty ? "未开启" : lastError }
+        if virtualDisplay != nil { head = "HiDPI 已启用 · \(physicalName)" }
+        else if !enabled { head = "HiDPI 已停用" }
+        else { head = lastError.isEmpty ? "HiDPI 未启用" : lastError }
         menu.addItem(NSMenuItem(title: head, action: nil, keyEquivalent: ""))
         menu.addItem(.separator())
+        menu.addItem(NSMenuItem.sectionHeader(title: "缩放分辨率"))
 
         let currentW = virtualDisplay.flatMap { CGDisplayCopyDisplayMode($0.displayID)?.width } ?? chosenWidth
         let available = Set(hiDPIModes().map { $0.width })
         for c in choices {
-            var title = "看起来像 \(c.w)×\(c.h)"
-            if c.w == 2560 { title += "（字最小）" }
-            if c.w == 2048 { title += "（推荐）" }
+            var title = "\(c.w) × \(c.h)"
+            if c.w == 2048 { title += "（默认）" }
             let it = NSMenuItem(title: title, action: #selector(pick(_:)), keyEquivalent: "")
             it.target = self
             it.tag = c.w
@@ -192,18 +192,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         menu.addItem(.separator())
 
-        let toggle = NSMenuItem(title: virtualDisplay != nil ? "暂时关闭高清模式" : "开启高清模式",
+        let toggle = NSMenuItem(title: virtualDisplay != nil ? "停用 HiDPI" : "启用 HiDPI",
                                 action: #selector(toggleEnabled), keyEquivalent: "")
         toggle.target = self
         menu.addItem(toggle)
 
-        let login = NSMenuItem(title: "开机自动启动", action: #selector(toggleLogin), keyEquivalent: "")
+        let login = NSMenuItem(title: "登录时启动", action: #selector(toggleLogin), keyEquivalent: "")
         login.target = self
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         menu.addItem(login)
 
         menu.addItem(.separator())
-        let quit = NSMenuItem(title: "退出（显示器恢复原样）", action: #selector(quit), keyEquivalent: "q")
+        let quit = NSMenuItem(title: "退出 Crisp", action: #selector(quit), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
         statusItem.menu = menu

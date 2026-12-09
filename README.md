@@ -24,16 +24,16 @@ macOS 只给 Retina 屏和 4K 屏提供“更大字体、依然清晰”的缩�
 
 点菜单栏图标，可以：
 
-- 选择“看起来像”的分辨率：2560×1440、2304×1296、2048×1152（推荐）、1920×1080、1600×900。越往下字越大，都是清晰的；
-- 暂时关闭高清模式（显示器恢复原样，程序不退出）；
-- 打开或关闭开机自动启动；
-- 退出（显示器恢复原样）。
+- 选择缩放分辨率：2560 × 1440、2304 × 1296、2048 × 1152（默认）、1920 × 1080、1600 × 900。分辨率越低，文字越大，画面都保持清晰；
+- 停用 HiDPI：显示器恢复原样，程序不退出；
+- 登录时启动：打开或关闭开机自动启动；
+- 退出 Crisp：显示器恢复原样。
 
 拔掉显示器、电脑睡眠再唤醒后，程序会自己重新接上。
 
 ## 原理
 
-1. 先造一块看不见的高清虚拟屏。用的是系统里苹果没有公开的接口 `CGVirtualDisplay`，画面按 2 倍像素渲染，例如“看起来像 2048×1152”时，实际渲染 4096×2304。
+1. 先造一块看不见的高清虚拟屏。用的是系统里苹果没有公开的接口 `CGVirtualDisplay`，画面按 2 倍像素渲染，例如缩放分辨率为 2048 × 1152 时，实际渲染 4096 × 2304。
 2. 再让外接显示器镜像显示这块虚拟屏。系统把 2 倍像素的画面缩小到显示器上，所以字既大又清晰，和 Retina 屏是一个道理。
 3. 刷新率跟着显示器原来的设置走，测试时 180Hz 没有降低。
 4. 程序一退出，虚拟屏就消失，显示器恢复原样。
@@ -76,7 +76,7 @@ cp -R build/Crisp.app /Applications/
 
 **Install:** download `Crisp.zip` from Releases and move `Crisp.app` to Applications. The app is ad-hoc signed, not notarized. On first launch, allow it under System Settings → Privacy & Security, or run `xattr -dr com.apple.quarantine /Applications/Crisp.app`. Requires macOS 14+. It is a universal binary for Apple silicon and Intel.
 
-**Use:** click the menu bar icon to pick a "looks like" resolution (2560×1440 down to 1600×900), pause, toggle launch at login, or quit.
+**Use:** click the menu bar icon to choose a scaled resolution (2560 × 1440 down to 1600 × 900), disable HiDPI, toggle launch at login, or quit.
 
 **Build:** `./build.sh` (needs Xcode Command Line Tools).
 
