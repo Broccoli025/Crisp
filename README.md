@@ -26,10 +26,25 @@ macOS 只给 Retina 屏和 4K 屏提供“更大字体、依然清晰”的缩�
 
 - 选择缩放分辨率：2560 × 1440、2304 × 1296、2048 × 1152（默认）、1920 × 1080、1600 × 900。分辨率越低，文字越大，画面都保持清晰；
 - 停用 HiDPI：显示器恢复原样，程序不退出；
+- 字体平滑：系统默认会把文字笔画描粗一点。关掉后文字更细、边缘更锐利，适合缩放过的外接屏。这是系统设置，改完需要重新打开各个 App 才生效；
 - 登录时启动：打开或关闭开机自动启动；
 - 退出 Crisp：显示器恢复原样。
 
 拔掉显示器、电脑睡眠再唤醒后，程序会自己重新接上。
+
+### 怎么选最清晰
+
+画面缩小时，缩小的比例越简单，就越清楚。以 2560 × 1440 的显示器为例：
+
+| 缩放分辨率 | 实际渲染 | 缩小比例 | 清晰度 | 文字大小 |
+|---|---|---|---|---|
+| 2560 × 1440 | 5120 × 2880 | 正好 1/2 | 最清晰 | 和原来一样，但笔画更平滑 |
+| 2304 × 1296 | 4608 × 2592 | 5/9 | 清晰 | 略大 |
+| 2048 × 1152 | 4096 × 2304 | 5/8 | 清晰 | 大一圈 |
+| 1920 × 1080 | 3840 × 2160 | 2/3 | 清晰 | 更大 |
+| 1600 × 900 | 3200 × 1800 | 4/5 | 清晰 | 最大 |
+
+再配合关掉“字体平滑”，并把显示器自身菜单里的“锐利度”调到中间档（太高会出现白边），通常就是这台显示器能达到的最清晰效果。
 
 ## 原理
 
@@ -76,7 +91,7 @@ cp -R build/Crisp.app /Applications/
 
 **Install:** download `Crisp.zip` from Releases and move `Crisp.app` to Applications. The app is ad-hoc signed, not notarized. On first launch, allow it under System Settings → Privacy & Security, or run `xattr -dr com.apple.quarantine /Applications/Crisp.app`. Requires macOS 14+. It is a universal binary for Apple silicon and Intel.
 
-**Use:** click the menu bar icon to choose a scaled resolution (2560 × 1440 down to 1600 × 900), disable HiDPI, toggle launch at login, or quit.
+**Use:** click the menu bar icon to choose a scaled resolution (2560 × 1440 down to 1600 × 900), disable HiDPI, toggle font smoothing (turning it off gives thinner, sharper text on scaled displays), toggle launch at login, or quit.
 
 **Build:** `./build.sh` (needs Xcode Command Line Tools).
 

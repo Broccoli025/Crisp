@@ -197,6 +197,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         toggle.target = self
         menu.addItem(toggle)
 
+        let smooth = NSMenuItem(title: "字体平滑", action: #selector(toggleSmoothing), keyEquivalent: "")
+        smooth.target = self
+        smooth.state = fontSmoothingOn ? .on : .off
+        smooth.toolTip = "关闭后文字笔画更细、边缘更锐利；更改后需重新打开各个 App 才生效"
+        menu.addItem(smooth)
+
         let login = NSMenuItem(title: "登录时启动", action: #selector(toggleLogin), keyEquivalent: "")
         login.target = self
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
@@ -225,6 +231,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             else { try SMAppService.mainApp.register() }
         } catch { lastError = "开机启动设置失败" }
         rebuildMenu()
+    }
+
+    // 字体平滑：系统默认会把文字笔画加粗一点（AppleFontSmoothing 未设置时为开）。
+    // 在缩放过的外接屏上关掉它，文字更细、边缘更利落。这是系统级设置，改后需重新打开 App 才生效。
+    var fontSmoothingOn: Bool {
+        let v = CFPreferencesCopyValue("AppleFontSmoothing" as CFString, kCFPreferencesAnyApplication,
+                                       kCFPreferencesCurrentUser, kCFPreferencesCurrentHost) as? Int
+        return v != 0
+    }
+
+    @objc func toggleSmoothing() {
+        let newValue: CFPropertyList? = fontSmoothingOn ? (0 as NSNumber) : nil   // nil = 恢复系统默认
+        CFPreferencesSetValue("AppleFontSmoothing" as CFString, newValue, kCFPreferencesAnyApplication,
+                              kCFPreferencesCurrentUser, kCFPreferencesCurrentHost)
+        CFPreferencesSynchronize(kCFPreferencesAnyApplication, kCFPreferencesCurrentUser, kCFPreferencesCurrentHost)
+        rebuildMenu()
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = fontSmoothingOn ? "已开启字体平滑" : "已关闭字体平滑"
+        alert.informativeText = "已打开的 App 需要退出后重新打开才会生效；访达和程序坞在注销或重启后生效。"
+        alert.addButton(withTitle: "好")
+        alert.runModal()
     }
 
     @objc func quit() { NSApp.terminate(nil) }
