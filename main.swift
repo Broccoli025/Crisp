@@ -18,6 +18,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var enabled = true
     var pendingCheck: DispatchWorkItem?
     var lastError = ""
+    // 显示器锐利度（通过 DDC 读取；nil 表示不支持或还没读到）
+    var sharpness: Int?
+    let ddcQueue = DispatchQueue(label: "crisp.ddc")
 
     var chosenWidth: Int {
         get { let v = UserDefaults.standard.integer(forKey: "chosenWidth"); return v == 0 ? 2048 : v }
@@ -39,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(screensChanged),
             name: NSWorkspace.didWakeNotification, object: nil)
         setup()
+        refreshSharpness()
     }
 
     func applicationWillTerminate(_ notification: Notification) { teardown() }
@@ -162,6 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         } else if enabled && !ext.isEmpty {
             setup()                              // 显示器插回来了
+            refreshSharpness()
         }
         rebuildMenu()
     }
@@ -196,6 +201,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                 action: #selector(toggleEnabled), keyEquivalent: "")
         toggle.target = self
         menu.addItem(toggle)
+
+        if let v = sharpness {
+            let item = NSMenuItem(title: "显示器锐利度：\(v)", action: nil, keyEquivalent: "")
+            let sub = NSMenu()
+            let up = NSMenuItem(title: "提高锐利度", action: #selector(sharpnessUp), keyEquivalent: "")
+            up.target = self
+            let down = NSMenuItem(title: "降低锐利度", action: #selector(sharpnessDown), keyEquivalent: "")
+            down.target = self
+            down.isEnabled = v > 0
+            if v == 0 { down.action = nil }
+            sub.addItem(up); sub.addItem(down)
+            sub.addItem(.separator())
+            sub.addItem(NSMenuItem(title: "直接调整显示器自身的设置；过高会在文字边缘出现白边", action: nil, keyEquivalent: ""))
+            item.submenu = sub
+            menu.addItem(item)
+        }
 
         let smooth = NSMenuItem(title: "字体平滑", action: #selector(toggleSmoothing), keyEquivalent: "")
         smooth.target = self
@@ -232,6 +253,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } catch { lastError = "开机启动设置失败" }
         rebuildMenu()
     }
+
+    // MARK: 显示器锐利度（DDC）
+
+    func refreshSharpness() {
+        ddcQueue.async { [weak self] in
+            let v = DDC.externalService().flatMap { DDC.read($0, DDC.sharpness)?.current }
+            DispatchQueue.main.async { self?.sharpness = v; self?.rebuildMenu() }
+        }
+    }
+
+    func changeSharpness(by delta: Int) {
+        guard let cur = sharpness else { return }
+        let target = max(0, cur + delta)
+        ddcQueue.async { [weak self] in
+            guard let av = DDC.externalService() else { return }
+            DDC.write(av, DDC.sharpness, target)
+            usleep(150_000)
+            let v = DDC.read(av, DDC.sharpness)?.current   // 读回实际值（显示器会把超出范围的值压回上限）
+            DispatchQueue.main.async { self?.sharpness = v ?? target; self?.rebuildMenu() }
+        }
+    }
+
+    @objc func sharpnessUp() { changeSharpness(by: 1) }
+    @objc func sharpnessDown() { changeSharpness(by: -1) }
 
     // 字体平滑：系统默认会把文字笔画加粗一点（AppleFontSmoothing 未设置时为开）。
     // 在缩放过的外接屏上关掉它，文字更细、边缘更利落。这是系统级设置，改后需重新打开 App 才生效。

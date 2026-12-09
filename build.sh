@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 for arch in arm64 x86_64; do
-  swiftc -swift-version 5 -O -target ${arch}-apple-macos14.0 -import-objc-header Bridge.h main.swift \
+  swiftc -swift-version 5 -O -target ${arch}-apple-macos14.0 -import-objc-header Bridge.h main.swift DDC.swift \
     -framework AppKit -framework ServiceManagement -o Crisp-$arch
 done
 lipo -create Crisp-arm64 Crisp-x86_64 -output Crisp
