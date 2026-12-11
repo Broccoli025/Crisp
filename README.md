@@ -26,7 +26,6 @@ macOS 只给 Retina 屏和 4K 屏提供“更大字体、依然清晰”的缩�
 
 - 选择缩放分辨率：2560 × 1440、2304 × 1296、2048 × 1152（默认）、1920 × 1080、1600 × 900。分辨率越低，文字越大，画面都保持清晰；
 - 停用 HiDPI：显示器恢复原样，程序不退出；
-- 画面来源：一台显示器接了几台设备时，在菜单里点设备名字就能切换显示器的画面，不用再按显示器背后的按钮。快捷键 **⌥⌘1–⌥⌘4** 对应列表里的第 1–4 项（外接键盘如果把 Ctrl 和 Command 互换过，手指按的就是 Ctrl + Alt + 数字）。Crisp 会自动认出“这台 Mac”是哪一路；其他设备第一次用时点“识别其他设备…”，Crisp 会依次切到每一路、停 10 秒再切回，你只要说出刚才看到了什么、起个名字就行。界面里不出现任何代码，换什么品牌的显示器都一样用；
 - 显示器锐利度：直接调整显示器自身的锐利度设置（通过 DDC/CI 控制通道，只支持 Apple 芯片的 Mac 和支持 DDC 的显示器，不支持时这一项不显示）；
 - 字体平滑：系统默认会把文字笔画描粗一点。关掉后文字更细、边缘更锐利，适合缩放过的外接屏。这是系统设置，改完需要重新打开各个 App 才生效；
 - 登录时启动：打开或关闭开机自动启动；
@@ -48,15 +47,9 @@ macOS 只给 Retina 屏和 4K 屏提供“更大字体、依然清晰”的缩�
 
 再配合关掉“字体平滑”，并在菜单的“显示器锐利度”里把锐利度调到合适的位置（一般中间档最好，太高会在文字边缘出现白边），通常就是这台显示器能达到的最清晰效果。
 
-## 和 Windows 电脑共用一台显示器
+## 一台显示器接了几台电脑？
 
-如果显示器另一个输入口接的是 Windows 电脑，可以在 Windows 上也装一个“切回 Mac”快捷键：
-
-1. 在 Windows 上下载 [Releases](../../releases/latest) 里的 `Crisp-Windows.zip`，解压。
-2. 让显示器正在显示这台 Windows 电脑，双击里面的 `install.bat`。它会自动读出这台电脑是哪一路，再请你输入 Mac 的代码（在 Mac 的 Crisp 菜单“画面来源设置”最下面一行可以看到）。
-3. 桌面会多出两个图标：“切到 Mac”（**Ctrl + Alt + 1**）和“切到这台电脑”（**Ctrl + Alt + 2**）。双击图标或按快捷键都可以。快捷方式要留在桌面上，快捷键才有效。
-
-这样两台电脑上的按键完全一样：Ctrl + Alt + 1 = Mac，Ctrl + Alt + 2 = Windows。如果切换没反应，到显示器自己的菜单里确认 DDC/CI 已打开。
+切换显示器画面来源的功能已经拆分成单独的 App：[Hop](https://github.com/Broccoli025/Hop)。在 Mac 菜单栏里点名字或按快捷键就能切换，也有 Windows 配套程序。
 
 ## 原理
 
@@ -77,11 +70,10 @@ cp -R build/Crisp.app /Applications/
 | 文件 | 作用 |
 |---|---|
 | `main.swift` | 主程序：创建虚拟屏、设置镜像、菜单栏菜单、应对插拔和唤醒 |
-| `DDC.swift` | 通过 DDC/CI 读写显示器自身的设置（锐利度、输入源） |
+| `DDC.swift` | 通过 DDC/CI 读写显示器自身的设置（锐利度） |
 | `Bridge.h` | 声明苹果没有公开的虚拟显示器接口 |
 | `Info.plist` | App 信息（只在菜单栏显示，不出现在程序坞里） |
 | `build.sh` | 编译出同时支持 Apple 芯片和 Intel 的版本，打包成 `build/Crisp.app` |
-| `windows/` | Windows 端切换脚本（`switch-input.ps1`）和一键安装（`install.bat`） |
 | `icon/` | 图标的绘制程序 `make_icon.swift` 和生成的 `Crisp.icns` |
 
 ## 注意
@@ -105,9 +97,9 @@ cp -R build/Crisp.app /Applications/
 
 **Install:** download `Crisp.zip` from Releases and move `Crisp.app` to Applications. The app is ad-hoc signed, not notarized. On first launch, allow it under System Settings → Privacy & Security, or run `xattr -dr com.apple.quarantine /Applications/Crisp.app`. Requires macOS 14+. It is a universal binary for Apple silicon and Intel.
 
-**Use:** click the menu bar icon to choose a scaled resolution (2560 × 1440 down to 1600 × 900), disable HiDPI, switch the monitor between the devices connected to it by name (global hotkeys ⌥⌘1–⌥⌘4; a guided "Identify" step finds and names each input, so no input codes are ever shown), adjust the monitor's own sharpness over DDC/CI (Apple silicon only), toggle font smoothing (turning it off gives thinner, sharper text on scaled displays), toggle launch at login, or quit.
+**Use:** click the menu bar icon to choose a scaled resolution (2560 × 1440 down to 1600 × 900), disable HiDPI, adjust the monitor's own sharpness over DDC/CI (Apple silicon only), toggle font smoothing (turning it off gives thinner, sharper text on scaled displays), toggle launch at login, or quit.
 
-**Sharing the monitor with a Windows PC:** download `Crisp-Windows.zip` on the PC and run `install.bat`. Run it while the monitor is showing the PC: it detects the PC's input code automatically and asks for the Mac's code (shown at the bottom of Crisp → Input Source Settings). You get two desktop shortcuts, Ctrl+Alt+1 (to the Mac) and Ctrl+Alt+2 (to the PC), using the built-in Windows DDC/CI API (dxva2).
+**Switching between computers:** input switching now lives in a separate app, [Hop](https://github.com/Broccoli025/Hop).
 
 **Language:** the menus follow the system language (Chinese or English).
 

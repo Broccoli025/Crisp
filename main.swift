@@ -4,7 +4,6 @@
 // 退出本程序时虚拟屏自动消失，显示器恢复原样。
 
 import AppKit
-import Carbon.HIToolbox
 import ServiceManagement
 
 // 界面语言：系统首选语言是中文时用中文，否则用英文
@@ -26,50 +25,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // 显示器锐利度（通过 DDC 读取；nil 表示不支持或还没读到）
     var sharpness: Int?
     let ddcQueue = DispatchQueue(label: "crisp.ddc")
-    // 画面来源（显示器的各路信号，通过 DDC 读取）
-    // 显示器内部用一个代码表示每一路信号；不同品牌的代码不统一，所以界面上只显示名字，不显示代码。
-    var inputs: [Int] = []          // 显示器支持的各路信号代码
-    var currentInput: Int?          // 显示器此刻显示的那一路
-    var hotKeyRefs: [EventHotKeyRef?] = []
-    var identifying = false         // 正在运行“识别画面来源”向导
-
-    /// 这台 Mac 所在的那一路（第一次读到时自动记下；也可以在菜单里改）
-    var macInput: Int? {
-        get { let v = UserDefaults.standard.integer(forKey: "macInput"); return v == 0 ? nil : v }
-        set { UserDefaults.standard.set(newValue ?? 0, forKey: "macInput") }
-    }
-    /// 用户给各路信号起的名字（代码 → 名字）
-    var sourceNames: [String: String] {
-        get { UserDefaults.standard.dictionary(forKey: "sourceNames") as? [String: String] ?? [:] }
-        set { UserDefaults.standard.set(newValue, forKey: "sourceNames") }
-    }
-    /// 不在列表里显示的信号（识别时“没有画面”或“画面没变”的那几路）
-    var hiddenSources: Set<Int> {
-        get { Set(UserDefaults.standard.array(forKey: "hiddenSources") as? [Int] ?? []) }
-        set { UserDefaults.standard.set(Array(newValue).sorted(), forKey: "hiddenSources") }
-    }
-
-    /// 显示给用户的名字
-    func sourceName(_ code: Int) -> String {
-        if code == macInput { return L("这台 Mac", "This Mac") }
-        if let n = sourceNames[String(code)], !n.isEmpty { return n }
-        let idx = (inputs.firstIndex(of: code) ?? 0) + 1
-        return L("信号源 \(idx)", "Input \(idx)")
-    }
-
-    /// 菜单里可以一键切换的来源：这台 Mac 排第一，其余按显示器的顺序，去掉隐藏的，最多 4 个
-    var quickSources: [Int] {
-        var list: [Int] = []
-        if let m = macInput, inputs.contains(m) { list.append(m) }
-        list += inputs.filter { $0 != macInput && !hiddenSources.contains($0) }
-        return Array(list.prefix(4))
-    }
-
-    /// 是否还没有给其他设备命名过（用来提示运行识别向导）
-    var needsIdentify: Bool {
-        inputs.filter { $0 != macInput }.allSatisfy { sourceNames[String($0)] == nil && !hiddenSources.contains($0) }
-    }
-
     var chosenWidth: Int {
         get { let v = UserDefaults.standard.integer(forKey: "chosenWidth"); return v == 0 ? 2048 : v }
         set { UserDefaults.standard.set(newValue, forKey: "chosenWidth") }
@@ -91,7 +46,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             name: NSWorkspace.didWakeNotification, object: nil)
         setup()
         refreshSharpness()
-        registerHotKey()
     }
 
     func applicationWillTerminate(_ notification: Notification) { teardown() }
@@ -213,7 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } else if CGDisplayMirrorsDisplay(physicalID) != vd.displayID {
                 mirror()                         // 镜像被打断，重新接上
             }
-            refreshSharpness()                   // 顺便刷新输入口和锐利度
+            refreshSharpness()                   // 顺便刷新锐利度
         } else if enabled && !ext.isEmpty {
             setup()                              // 显示器插回来了
             refreshSharpness()
@@ -230,24 +184,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         else if !enabled { head = L("HiDPI 已停用", "HiDPI Off") }
         else { head = lastError.isEmpty ? L("HiDPI 未启用", "HiDPI Not Active") : lastError }
         menu.addItem(NSMenuItem(title: head, action: nil, keyEquivalent: ""))
-
-        if !inputs.isEmpty {
-            menu.addItem(.separator())
-            menu.addItem(NSMenuItem.sectionHeader(title: L("画面来源", "Input Source")))
-            for (i, code) in quickSources.enumerated() {
-                let it = NSMenuItem(title: sourceName(code), action: #selector(pickSource(_:)), keyEquivalent: String(i + 1))
-                it.keyEquivalentModifierMask = [.command, .option]
-                it.target = self
-                it.tag = code
-                it.state = code == currentInput ? .on : .off
-                menu.addItem(it)
-            }
-            if needsIdentify {
-                let it = NSMenuItem(title: L("识别其他设备…", "Identify Other Devices…"), action: #selector(identifySources), keyEquivalent: "")
-                it.target = self
-                menu.addItem(it)
-            }
-        }
 
         menu.addItem(.separator())
         menu.addItem(NSMenuItem.sectionHeader(title: L("缩放分辨率", "Scaled Resolution")))
@@ -270,41 +206,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                 action: #selector(toggleEnabled), keyEquivalent: "")
         toggle.target = self
         menu.addItem(toggle)
-
-        if !inputs.isEmpty {
-            let item = NSMenuItem(title: L("画面来源设置", "Input Source Settings"), action: nil, keyEquivalent: "")
-            let sub = NSMenu()
-            let ident = NSMenuItem(title: L("识别画面来源…", "Identify Input Sources…"), action: #selector(identifySources), keyEquivalent: "")
-            ident.target = self
-            sub.addItem(ident)
-            sub.addItem(.separator())
-            for code in inputs {
-                let row = NSMenuItem(title: sourceName(code), action: nil, keyEquivalent: "")
-                row.state = hiddenSources.contains(code) && code != macInput ? .off : .on
-                let rowSub = NSMenu()
-                let rename = NSMenuItem(title: L("重命名…", "Rename…"), action: #selector(renameSource(_:)), keyEquivalent: "")
-                rename.target = self; rename.tag = code
-                if code == macInput { rename.action = nil }
-                rowSub.addItem(rename)
-                let show = NSMenuItem(title: L("显示在列表中", "Show in Menu"), action: #selector(toggleSourceVisible(_:)), keyEquivalent: "")
-                show.target = self; show.tag = code
-                show.state = hiddenSources.contains(code) ? .off : .on
-                if code == macInput { show.action = nil }
-                rowSub.addItem(show)
-                let setMac = NSMenuItem(title: L("这一路是这台 Mac", "This Is This Mac"), action: #selector(setAsMac(_:)), keyEquivalent: "")
-                setMac.target = self; setMac.tag = code
-                setMac.state = code == macInput ? .on : .off
-                rowSub.addItem(setMac)
-                row.submenu = rowSub
-                sub.addItem(row)
-            }
-            sub.addItem(.separator())
-            if let m = macInput {
-                sub.addItem(NSMenuItem(title: L("Windows 端安装时填写的代码：\(m)", "Code for the Windows helper: \(m)"), action: nil, keyEquivalent: ""))
-            }
-            item.submenu = sub
-            menu.addItem(item)
-        }
 
         if let v = sharpness {
             let item = NSMenuItem(title: L("显示器锐利度：\(v)", "Monitor Sharpness: \(v)"), action: nil, keyEquivalent: "")
@@ -361,183 +262,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: 显示器锐利度（DDC）
 
     func refreshSharpness() {
-        let needCaps = inputs.isEmpty
         ddcQueue.async { [weak self] in
-            let av = DDC.externalService()
-            let v = av.flatMap { DDC.read($0, DDC.sharpness)?.current }
-            let input = av.flatMap { DDC.read($0, DDC.inputSource)?.current }
-            let list = needCaps ? (av.flatMap { DDC.capabilities($0) }.map { DDC.supportedInputs($0) } ?? []) : nil
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.sharpness = v
-                if let list, !list.isEmpty { self.inputs = list }
-                if let input {
-                    self.currentInput = input
-                    if self.macInput == nil { self.macInput = input }
-                }
-                self.rebuildMenu()
-            }
-        }
-    }
-
-    // MARK: 输入源切换（DDC）
-
-    func switchInput(to value: Int) {
-        currentInput = value
-        rebuildMenu()
-        ddcQueue.async {
-            guard let av = DDC.externalService() else {
-                DispatchQueue.main.async { NSSound.beep() }   // 显示器已断开，无法从这台 Mac 发送切换命令
-                return
-            }
-            DDC.write(av, DDC.inputSource, value)
-        }
-    }
-
-    @objc func pickSource(_ sender: NSMenuItem) { switchInput(to: sender.tag) }
-
-    /// 快捷键 ⌥⌘1–4：切到列表里第 n 个来源
-    func switchToQuick(_ n: Int) {
-        let list = quickSources
-        guard n >= 1, n <= list.count else { NSSound.beep(); return }
-        switchInput(to: list[n - 1])
-    }
-
-    @objc func setAsMac(_ sender: NSMenuItem) {
-        macInput = sender.tag
-        var h = hiddenSources; h.remove(sender.tag); hiddenSources = h
-        rebuildMenu()
-    }
-
-    @objc func toggleSourceVisible(_ sender: NSMenuItem) {
-        var h = hiddenSources
-        if h.contains(sender.tag) { h.remove(sender.tag) } else { h.insert(sender.tag) }
-        hiddenSources = h
-        rebuildMenu()
-    }
-
-    @objc func renameSource(_ sender: NSMenuItem) {
-        let code = sender.tag
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = L("重命名画面来源", "Rename Input Source")
-        alert.informativeText = L("给“\(sourceName(code))”起个名字，例如：游戏本、工作电脑、游戏机。", "Enter a name for “\(sourceName(code))”, e.g. Gaming PC, Work Laptop, Console.")
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-        field.stringValue = sourceNames[String(code)] ?? ""
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
-        alert.addButton(withTitle: L("保存", "Save"))
-        alert.addButton(withTitle: L("取消", "Cancel"))
-        if alert.runModal() == .alertFirstButtonReturn {
-            var names = sourceNames
-            let t = field.stringValue.trimmingCharacters(in: .whitespaces)
-            names[String(code)] = t.isEmpty ? nil : t
-            sourceNames = names
-            rebuildMenu()
-        }
-    }
-
-    // MARK: 识别画面来源（向导）
-    // 依次切到其他每一路，停 10 秒后自动切回这台 Mac，再问用户刚才看到了什么。
-
-    @objc func identifySources() {
-        guard !identifying, let mac = macInput else { NSSound.beep(); return }
-        let others = inputs.filter { $0 != mac }
-        guard !others.isEmpty else { return }
-        NSApp.activate(ignoringOtherApps: true)
-        let intro = NSAlert()
-        intro.messageText = L("识别画面来源", "Identify Input Sources")
-        intro.informativeText = L(
-            "Crisp 会把显示器依次切到其他 \(others.count) 路信号，每路停留约 10 秒，再自动切回这台 Mac，然后问你刚才看到了什么。\n\n开始前请先唤醒接在显示器上的其他设备。如果最后显示器没有切回来，请用显示器上的按钮切回这台 Mac。",
-            "Crisp will switch the monitor to each of the other \(others.count) inputs for about 10 seconds, switch back to this Mac, then ask what you saw.\n\nWake your other devices first. If the monitor does not come back, switch it to this Mac with the monitor's own buttons.")
-        intro.addButton(withTitle: L("开始", "Start"))
-        intro.addButton(withTitle: L("取消", "Cancel"))
-        guard intro.runModal() == .alertFirstButtonReturn else { return }
-        identifying = true
-        identifyStep(others, index: 0, mac: mac)
-    }
-
-    func identifyStep(_ others: [Int], index: Int, mac: Int) {
-        guard index < others.count else {
-            identifying = false
-            rebuildMenu()
-            NSApp.activate(ignoringOtherApps: true)
-            let done = NSAlert()
-            done.messageText = L("识别完成", "Done")
-            done.informativeText = L("现在可以在菜单里直接切换，或者按 ⌥⌘1、⌥⌘2… 切换。名字以后可以在“画面来源设置”里修改。",
-                                     "Switch from the menu, or press ⌥⌘1, ⌥⌘2… Names can be changed later in Input Source Settings.")
-            done.addButton(withTitle: L("好", "OK"))
-            done.runModal()
-            return
-        }
-        let code = others[index]
-        switchInput(to: code)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
-            self?.switchInput(to: mac)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-                self?.askWhatWasSeen(others, index: index, mac: mac)
-            }
-        }
-    }
-
-    func askWhatWasSeen(_ others: [Int], index: Int, mac: Int) {
-        let code = others[index]
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = L("第 \(index + 1) 路（共 \(others.count) 路）：刚才显示器上出现了什么？",
-                              "Input \(index + 1) of \(others.count): what did the monitor show?")
-        alert.informativeText = L("如果出现了某台设备的画面，给它起个名字并保存。",
-                                  "If you saw one of your devices, give it a name and save.")
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-        field.placeholderString = L("例如：游戏本", "e.g. Gaming PC")
-        field.stringValue = sourceNames[String(code)] ?? ""
-        alert.accessoryView = field
-        alert.window.initialFirstResponder = field
-        alert.addButton(withTitle: L("保存名字", "Save Name"))           // 1
-        alert.addButton(withTitle: L("没有画面", "No Picture"))          // 2
-        alert.addButton(withTitle: L("画面没变", "Nothing Changed"))     // 3
-        alert.addButton(withTitle: L("再看一次", "Try Again"))           // 4
-        let r = alert.runModal()
-        var names = sourceNames
-        var hidden = hiddenSources
-        switch r {
-        case .alertFirstButtonReturn:
-            let t = field.stringValue.trimmingCharacters(in: .whitespaces)
-            names[String(code)] = t.isEmpty ? nil : t
-            hidden.remove(code)
-        case .alertSecondButtonReturn, .alertThirdButtonReturn:
-            names[String(code)] = nil
-            hidden.insert(code)
-        default:
-            identifyStep(others, index: index, mac: mac)   // 再看一次
-            return
-        }
-        sourceNames = names
-        hiddenSources = hidden
-        rebuildMenu()
-        identifyStep(others, index: index + 1, mac: mac)
-    }
-
-    /// 全局快捷键 ⌥⌘1–⌥⌘4：切到“画面来源”列表里的第 1–4 个
-    /// （外接键盘若把 Ctrl 和 Command 互换过，手指按的就是 Ctrl + Alt + 数字，和 Windows 上一样）
-    func registerHotKey() {
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
-            var hk = EventHotKeyID()
-            GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
-                              nil, MemoryLayout<EventHotKeyID>.size, nil, &hk)
-            let which = hk.id
-            DispatchQueue.main.async {
-                guard let app = NSApp.delegate as? AppDelegate else { return }
-                app.switchToQuick(Int(which))
-            }
-            return noErr
-        }, 1, &spec, nil, nil)
-        for (id, key) in [(UInt32(1), kVK_ANSI_1), (UInt32(2), kVK_ANSI_2), (UInt32(3), kVK_ANSI_3), (UInt32(4), kVK_ANSI_4)] {
-            var ref: EventHotKeyRef?
-            RegisterEventHotKey(UInt32(key), UInt32(cmdKey | optionKey), EventHotKeyID(signature: OSType(0x43525350), id: id),
-                                GetApplicationEventTarget(), 0, &ref)
-            hotKeyRefs.append(ref)
+            let v = DDC.externalService().flatMap { DDC.read($0, DDC.sharpness)?.current }
+            DispatchQueue.main.async { self?.sharpness = v; self?.rebuildMenu() }
         }
     }
 
