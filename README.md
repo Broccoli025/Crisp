@@ -48,6 +48,16 @@ macOS 只给 Retina 屏和 4K 屏提供“更大字体、依然清晰”的缩�
 
 再配合关掉“字体平滑”，并在菜单的“显示器锐利度”里把锐利度调到合适的位置（一般中间档最好，太高会在文字边缘出现白边），通常就是这台显示器能达到的最清晰效果。
 
+## 和 Windows 电脑共用一台显示器
+
+如果显示器另一个输入口接的是 Windows 电脑，可以在 Windows 上也装一个“切回 Mac”快捷键：
+
+1. 在 Windows 上下载 [Releases](../../releases/latest) 里的 `Crisp-Windows.zip`，解压。
+2. 双击里面的 `install.bat`。
+3. 桌面会多出一个“切回 Mac”图标。双击它，或者按 **Ctrl + Alt + I**，显示器就会切回 Mac（DisplayPort 1）。快捷方式要留在桌面上，快捷键才有效。
+
+这样两边都是一个快捷键：Mac 上按 ⌃⌥⌘I 切到 Windows，Windows 上按 Ctrl + Alt + I 切回 Mac。如果切换没反应，到显示器自己的菜单里确认 DDC/CI 已打开。Mac 接的不是 DisplayPort 1 时，可以把快捷方式参数里的 `-File ...` 后面加上 `-Source 编号`（15 = DisplayPort 1，16 = DisplayPort 2，17 = HDMI 1，18 = HDMI 2）。
+
 ## 原理
 
 1. 先造一块看不见的高清虚拟屏。用的是系统里苹果没有公开的接口 `CGVirtualDisplay`，画面按 2 倍像素渲染，例如缩放分辨率为 2048 × 1152 时，实际渲染 4096 × 2304。
@@ -71,6 +81,7 @@ cp -R build/Crisp.app /Applications/
 | `Bridge.h` | 声明苹果没有公开的虚拟显示器接口 |
 | `Info.plist` | App 信息（只在菜单栏显示，不出现在程序坞里） |
 | `build.sh` | 编译出同时支持 Apple 芯片和 Intel 的版本，打包成 `build/Crisp.app` |
+| `windows/` | Windows 端“切回 Mac”脚本（`switch-to-mac.ps1`）和一键安装（`install.bat`） |
 | `icon/` | 图标的绘制程序 `make_icon.swift` 和生成的 `Crisp.icns` |
 
 ## 注意
@@ -95,6 +106,8 @@ cp -R build/Crisp.app /Applications/
 **Install:** download `Crisp.zip` from Releases and move `Crisp.app` to Applications. The app is ad-hoc signed, not notarized. On first launch, allow it under System Settings → Privacy & Security, or run `xattr -dr com.apple.quarantine /Applications/Crisp.app`. Requires macOS 14+. It is a universal binary for Apple silicon and Intel.
 
 **Use:** click the menu bar icon to choose a scaled resolution (2560 × 1440 down to 1600 × 900), disable HiDPI, switch the monitor's input source (global hotkey ⌃⌥⌘I toggles between this Mac and another input), adjust the monitor's own sharpness over DDC/CI (Apple silicon only), toggle font smoothing (turning it off gives thinner, sharper text on scaled displays), toggle launch at login, or quit.
+
+**Sharing the monitor with a Windows PC:** download `Crisp-Windows.zip` on the PC and run `install.bat`. You get a desktop shortcut, also bound to Ctrl+Alt+I, that switches the monitor back to the Mac input (DisplayPort 1 by default) using the built-in Windows DDC/CI API (dxva2).
 
 **Build:** `./build.sh` (needs Xcode Command Line Tools).
 

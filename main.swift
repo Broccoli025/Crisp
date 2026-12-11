@@ -186,6 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } else if CGDisplayMirrorsDisplay(physicalID) != vd.displayID {
                 mirror()                         // 镜像被打断，重新接上
             }
+            refreshSharpness()                   // 顺便刷新输入口和锐利度
         } else if enabled && !ext.isEmpty {
             setup()                              // 显示器插回来了
             refreshSharpness()
@@ -351,7 +352,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 快捷键 ⌃⌥⌘I：在这台 Mac 和另一个输入口之间来回切换
     @objc func hotKeyPressed() {
         guard let mac = macInput, let other = hotkeyInput else { NSSound.beep(); return }
-        switchInput(to: currentInput == other ? mac : other)
+        // 先读显示器此刻真正在哪个口（可能已经被 Windows 那边切过），再决定切到哪
+        ddcQueue.async { [weak self] in
+            let now = DDC.externalService().flatMap { DDC.read($0, DDC.inputSource)?.current }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let now { self.currentInput = now }
+                self.switchInput(to: self.currentInput == other ? mac : other)
+            }
+        }
     }
 
     func registerHotKey() {
