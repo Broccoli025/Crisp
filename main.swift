@@ -25,23 +25,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // 输入源（通过 DDC 读取）
     var inputs: [Int] = []          // 显示器支持的输入口
     var currentInput: Int?          // 显示器当前显示的输入口
-    var hotKeyRef: EventHotKeyRef?
 
     /// 这台 Mac 接在显示器的哪个输入口（第一次读到时记下）
     var macInput: Int? {
         get { let v = UserDefaults.standard.integer(forKey: "macInput"); return v == 0 ? nil : v }
         set { UserDefaults.standard.set(newValue ?? 0, forKey: "macInput") }
     }
-    /// 快捷键要切换到的另一个输入口
-    var hotkeyInput: Int? {
+    /// 另一台电脑所在的信号源（未设置时先用第一个不是 Mac 的信号源）
+    var otherInput: Int? {
         get {
-            let v = UserDefaults.standard.integer(forKey: "hotkeyInput")
-            if v != 0 { return v }
-            let others = inputs.filter { $0 != macInput }
-            return others.first(where: { $0 == 0x11 }) ?? others.first
+            let v = UserDefaults.standard.integer(forKey: "otherInput")
+            return v != 0 ? v : inputs.first(where: { $0 != macInput })
         }
-        set { UserDefaults.standard.set(newValue ?? 0, forKey: "hotkeyInput") }
+        set { UserDefaults.standard.set(newValue ?? 0, forKey: "otherInput") }
     }
+    var hotKeyRefs: [EventHotKeyRef?] = []
 
     var chosenWidth: Int {
         get { let v = UserDefaults.standard.integer(forKey: "chosenWidth"); return v == 0 ? 2048 : v }
@@ -203,6 +201,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         else if !enabled { head = "HiDPI 已停用" }
         else { head = lastError.isEmpty ? "HiDPI 未启用" : lastError }
         menu.addItem(NSMenuItem(title: head, action: nil, keyEquivalent: ""))
+
+        if !inputs.isEmpty {
+            menu.addItem(.separator())
+            menu.addItem(NSMenuItem.sectionHeader(title: "切换显示"))
+            let toMac = NSMenuItem(title: "这台 Mac", action: #selector(switchToMac), keyEquivalent: "1")
+            toMac.keyEquivalentModifierMask = [.command, .option]
+            toMac.target = self
+            toMac.state = (currentInput != nil && currentInput == macInput) ? .on : .off
+            menu.addItem(toMac)
+            let toOther = NSMenuItem(title: "另一台电脑", action: #selector(switchToOther), keyEquivalent: "2")
+            toOther.keyEquivalentModifierMask = [.command, .option]
+            toOther.target = self
+            toOther.state = (currentInput != nil && currentInput == otherInput) ? .on : .off
+            menu.addItem(toOther)
+        }
+
         menu.addItem(.separator())
         menu.addItem(NSMenuItem.sectionHeader(title: "缩放分辨率"))
 
@@ -226,30 +240,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(toggle)
 
         if !inputs.isEmpty {
-            let item = NSMenuItem(title: "输入源：\(currentInput.map(DDC.inputName) ?? "未知")", action: nil, keyEquivalent: "")
+            let item = NSMenuItem(title: "信号源设置", action: nil, keyEquivalent: "")
             let sub = NSMenu()
-            for v in inputs {
-                var title = DDC.inputName(v)
-                if v == macInput { title += "（这台 Mac）" }
-                let it = NSMenuItem(title: title, action: #selector(pickInput(_:)), keyEquivalent: "")
-                it.target = self
-                it.tag = v
-                it.state = v == currentInput ? .on : .off
-                sub.addItem(it)
+            for (title, sel, chosen) in [("这台 Mac 所在的信号源", #selector(pickMacInput(_:)), macInput),
+                                         ("另一台电脑所在的信号源", #selector(pickOtherInput(_:)), otherInput)] {
+                let row = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+                let rowSub = NSMenu()
+                for v in inputs {
+                    let it = NSMenuItem(title: "编号 \(v)", action: sel, keyEquivalent: "")
+                    it.target = self
+                    it.tag = v
+                    it.state = v == chosen ? .on : .off
+                    rowSub.addItem(it)
+                }
+                row.submenu = rowSub
+                sub.addItem(row)
             }
             sub.addItem(.separator())
-            let hk = NSMenuItem(title: "快捷键 ⌃⌥⌘I 切换到", action: nil, keyEquivalent: "")
-            let hkSub = NSMenu()
-            for v in inputs where v != macInput {
-                let it = NSMenuItem(title: DDC.inputName(v), action: #selector(pickHotkeyInput(_:)), keyEquivalent: "")
-                it.target = self
-                it.tag = v
-                it.state = v == hotkeyInput ? .on : .off
-                hkSub.addItem(it)
-            }
-            hk.submenu = hkSub
-            sub.addItem(hk)
-            sub.addItem(NSMenuItem(title: "再按一次快捷键切回这台 Mac（需显示器支持）", action: nil, keyEquivalent: ""))
+            sub.addItem(NSMenuItem(title: "显示器当前：编号 \(currentInput.map(String.init) ?? "未知")", action: nil, keyEquivalent: ""))
+            sub.addItem(NSMenuItem(title: "有些显示器的编号和接口名称对不上，以实际测试为准", action: nil, keyEquivalent: ""))
             item.submenu = sub
             menu.addItem(item)
         }
@@ -342,36 +351,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc func pickInput(_ sender: NSMenuItem) { switchInput(to: sender.tag) }
-
-    @objc func pickHotkeyInput(_ sender: NSMenuItem) {
-        hotkeyInput = sender.tag
-        rebuildMenu()
+    @objc func switchToMac() {
+        guard let v = macInput else { NSSound.beep(); return }
+        switchInput(to: v)
     }
 
-    /// 快捷键 ⌃⌥⌘I：在这台 Mac 和另一个输入口之间来回切换
-    @objc func hotKeyPressed() {
-        guard let mac = macInput, let other = hotkeyInput else { NSSound.beep(); return }
-        // 先读显示器此刻真正在哪个口（可能已经被 Windows 那边切过），再决定切到哪
-        ddcQueue.async { [weak self] in
-            let now = DDC.externalService().flatMap { DDC.read($0, DDC.inputSource)?.current }
-            DispatchQueue.main.async {
-                guard let self else { return }
-                if let now { self.currentInput = now }
-                self.switchInput(to: self.currentInput == other ? mac : other)
-            }
-        }
+    @objc func switchToOther() {
+        guard let v = otherInput else { NSSound.beep(); return }
+        switchInput(to: v)
     }
 
+    @objc func pickMacInput(_ sender: NSMenuItem) { macInput = sender.tag; rebuildMenu() }
+    @objc func pickOtherInput(_ sender: NSMenuItem) { otherInput = sender.tag; rebuildMenu() }
+
+    /// 全局快捷键：⌘⌥1 切到这台 Mac，⌘⌥2 切到另一台电脑
+    /// （外接键盘若把 Ctrl 和 Command 互换过，手指按的就是 Ctrl + Alt + 1 / 2，和 Windows 上一样）
     func registerHotKey() {
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-            DispatchQueue.main.async { (NSApp.delegate as? AppDelegate)?.hotKeyPressed() }
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            var hk = EventHotKeyID()
+            GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                              nil, MemoryLayout<EventHotKeyID>.size, nil, &hk)
+            let which = hk.id
+            DispatchQueue.main.async {
+                guard let app = NSApp.delegate as? AppDelegate else { return }
+                if which == 1 { app.switchToMac() } else if which == 2 { app.switchToOther() }
+            }
             return noErr
         }, 1, &spec, nil, nil)
-        let id = EventHotKeyID(signature: OSType(0x43525350), id: 1)   // 'CRSP'
-        RegisterEventHotKey(UInt32(kVK_ANSI_I), UInt32(controlKey | optionKey | cmdKey), id,
-                            GetApplicationEventTarget(), 0, &hotKeyRef)
+        for (id, key) in [(UInt32(1), kVK_ANSI_1), (UInt32(2), kVK_ANSI_2)] {
+            var ref: EventHotKeyRef?
+            RegisterEventHotKey(UInt32(key), UInt32(cmdKey | optionKey), EventHotKeyID(signature: OSType(0x43525350), id: id),
+                                GetApplicationEventTarget(), 0, &ref)
+            hotKeyRefs.append(ref)
+        }
     }
 
     func changeSharpness(by delta: Int) {

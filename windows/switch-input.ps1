@@ -1,9 +1,11 @@
-﻿# Crisp for Windows：把显示器切回 Mac 所在的输入口（通过 DDC/CI，Windows 自带的 dxva2 接口）
-# 用法：powershell -ExecutionPolicy Bypass -File switch-to-mac.ps1 [-Source 15]
-#   -Source 要切到的输入口编号：15 = DisplayPort 1（默认，Mac 用 USB-C 线接的就是它），16 = DisplayPort 2，17 = HDMI 1，18 = HDMI 2
+﻿# Crisp for Windows：把显示器切到指定的信号源（通过 DDC/CI，Windows 自带的 dxva2 接口）
+# 用法：powershell -ExecutionPolicy Bypass -File switch-input.ps1 -Source 15
+#   -Source 信号源编号。注意：有些显示器的编号和接口名称对不上，以实际测试为准。
+#           例如盛色 G52E Max：Mac 接 HDMI 2 时显示器报告 15，游戏本接 HDMI 1 时报告 18。
+#           在 Mac 上可以从 Crisp 菜单“信号源设置”里看到“显示器当前：编号 N”。
 #   -Model  优先匹配显示器能力说明里的这段文字（这台盛色 G52E Max 报告的是 HISENSE）
 param(
-    [int]$Source = 15,
+    [Parameter(Mandatory = $true)][int]$Source,
     [string]$Model = "HISENSE"
 )
 
