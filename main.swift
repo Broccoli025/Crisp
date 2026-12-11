@@ -4,6 +4,7 @@
 // 退出本程序时虚拟屏自动消失，显示器恢复原样。
 
 import AppKit
+import Carbon.HIToolbox
 import ServiceManagement
 
 // 可选的缩放分辨率（单位：点；实际渲染是它的 2 倍）
@@ -21,6 +22,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // 显示器锐利度（通过 DDC 读取；nil 表示不支持或还没读到）
     var sharpness: Int?
     let ddcQueue = DispatchQueue(label: "crisp.ddc")
+    // 输入源（通过 DDC 读取）
+    var inputs: [Int] = []          // 显示器支持的输入口
+    var currentInput: Int?          // 显示器当前显示的输入口
+    var hotKeyRef: EventHotKeyRef?
+
+    /// 这台 Mac 接在显示器的哪个输入口（第一次读到时记下）
+    var macInput: Int? {
+        get { let v = UserDefaults.standard.integer(forKey: "macInput"); return v == 0 ? nil : v }
+        set { UserDefaults.standard.set(newValue ?? 0, forKey: "macInput") }
+    }
+    /// 快捷键要切换到的另一个输入口
+    var hotkeyInput: Int? {
+        get {
+            let v = UserDefaults.standard.integer(forKey: "hotkeyInput")
+            if v != 0 { return v }
+            let others = inputs.filter { $0 != macInput }
+            return others.first(where: { $0 == 0x11 }) ?? others.first
+        }
+        set { UserDefaults.standard.set(newValue ?? 0, forKey: "hotkeyInput") }
+    }
 
     var chosenWidth: Int {
         get { let v = UserDefaults.standard.integer(forKey: "chosenWidth"); return v == 0 ? 2048 : v }
@@ -43,6 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             name: NSWorkspace.didWakeNotification, object: nil)
         setup()
         refreshSharpness()
+        registerHotKey()
     }
 
     func applicationWillTerminate(_ notification: Notification) { teardown() }
@@ -202,6 +224,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         toggle.target = self
         menu.addItem(toggle)
 
+        if !inputs.isEmpty {
+            let item = NSMenuItem(title: "输入源：\(currentInput.map(DDC.inputName) ?? "未知")", action: nil, keyEquivalent: "")
+            let sub = NSMenu()
+            for v in inputs {
+                var title = DDC.inputName(v)
+                if v == macInput { title += "（这台 Mac）" }
+                let it = NSMenuItem(title: title, action: #selector(pickInput(_:)), keyEquivalent: "")
+                it.target = self
+                it.tag = v
+                it.state = v == currentInput ? .on : .off
+                sub.addItem(it)
+            }
+            sub.addItem(.separator())
+            let hk = NSMenuItem(title: "快捷键 ⌃⌥⌘I 切换到", action: nil, keyEquivalent: "")
+            let hkSub = NSMenu()
+            for v in inputs where v != macInput {
+                let it = NSMenuItem(title: DDC.inputName(v), action: #selector(pickHotkeyInput(_:)), keyEquivalent: "")
+                it.target = self
+                it.tag = v
+                it.state = v == hotkeyInput ? .on : .off
+                hkSub.addItem(it)
+            }
+            hk.submenu = hkSub
+            sub.addItem(hk)
+            sub.addItem(NSMenuItem(title: "再按一次快捷键切回这台 Mac（需显示器支持）", action: nil, keyEquivalent: ""))
+            item.submenu = sub
+            menu.addItem(item)
+        }
+
         if let v = sharpness {
             let item = NSMenuItem(title: "显示器锐利度：\(v)", action: nil, keyEquivalent: "")
             let sub = NSMenu()
@@ -257,10 +308,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: 显示器锐利度（DDC）
 
     func refreshSharpness() {
+        let needCaps = inputs.isEmpty
         ddcQueue.async { [weak self] in
-            let v = DDC.externalService().flatMap { DDC.read($0, DDC.sharpness)?.current }
-            DispatchQueue.main.async { self?.sharpness = v; self?.rebuildMenu() }
+            let av = DDC.externalService()
+            let v = av.flatMap { DDC.read($0, DDC.sharpness)?.current }
+            let input = av.flatMap { DDC.read($0, DDC.inputSource)?.current }
+            let list = needCaps ? (av.flatMap { DDC.capabilities($0) }.map { DDC.supportedInputs($0) } ?? []) : nil
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.sharpness = v
+                if let list, !list.isEmpty { self.inputs = list }
+                if let input {
+                    self.currentInput = input
+                    if self.macInput == nil { self.macInput = input }
+                }
+                self.rebuildMenu()
+            }
         }
+    }
+
+    // MARK: 输入源切换（DDC）
+
+    func switchInput(to value: Int) {
+        currentInput = value
+        rebuildMenu()
+        ddcQueue.async {
+            guard let av = DDC.externalService() else {
+                DispatchQueue.main.async { NSSound.beep() }   // 显示器已断开，无法从这台 Mac 发送切换命令
+                return
+            }
+            DDC.write(av, DDC.inputSource, value)
+        }
+    }
+
+    @objc func pickInput(_ sender: NSMenuItem) { switchInput(to: sender.tag) }
+
+    @objc func pickHotkeyInput(_ sender: NSMenuItem) {
+        hotkeyInput = sender.tag
+        rebuildMenu()
+    }
+
+    /// 快捷键 ⌃⌥⌘I：在这台 Mac 和另一个输入口之间来回切换
+    @objc func hotKeyPressed() {
+        guard let mac = macInput, let other = hotkeyInput else { NSSound.beep(); return }
+        switchInput(to: currentInput == other ? mac : other)
+    }
+
+    func registerHotKey() {
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+            DispatchQueue.main.async { (NSApp.delegate as? AppDelegate)?.hotKeyPressed() }
+            return noErr
+        }, 1, &spec, nil, nil)
+        let id = EventHotKeyID(signature: OSType(0x43525350), id: 1)   // 'CRSP'
+        RegisterEventHotKey(UInt32(kVK_ANSI_I), UInt32(controlKey | optionKey | cmdKey), id,
+                            GetApplicationEventTarget(), 0, &hotKeyRef)
     }
 
     func changeSharpness(by delta: Int) {

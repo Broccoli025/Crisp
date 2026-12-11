@@ -26,6 +26,7 @@ macOS 只给 Retina 屏和 4K 屏提供“更大字体、依然清晰”的缩�
 
 - 选择缩放分辨率：2560 × 1440、2304 × 1296、2048 × 1152（默认）、1920 × 1080、1600 × 900。分辨率越低，文字越大，画面都保持清晰；
 - 停用 HiDPI：显示器恢复原样，程序不退出；
+- 输入源：直接切换显示器的输入口（DisplayPort / HDMI 等），不用再按显示器背后的按钮。按快捷键 **⌃⌥⌘I**（Control + Option + Command + I）可以在“这台 Mac”和另一个输入口之间来回切换，另一个输入口在菜单里选。能不能从 Mac 切回来要看显示器：有的显示器切走后仍然接收 Mac 的命令，有的不接收，这时要从另一台设备或显示器按钮切回；
 - 显示器锐利度：直接调整显示器自身的锐利度设置（通过 DDC/CI 控制通道，只支持 Apple 芯片的 Mac 和支持 DDC 的显示器，不支持时这一项不显示）；
 - 字体平滑：系统默认会把文字笔画描粗一点。关掉后文字更细、边缘更锐利，适合缩放过的外接屏。这是系统设置，改完需要重新打开各个 App 才生效；
 - 登录时启动：打开或关闭开机自动启动；
@@ -66,7 +67,7 @@ cp -R build/Crisp.app /Applications/
 | 文件 | 作用 |
 |---|---|
 | `main.swift` | 主程序：创建虚拟屏、设置镜像、菜单栏菜单、应对插拔和唤醒 |
-| `DDC.swift` | 通过 DDC/CI 读写显示器自身的设置（锐利度） |
+| `DDC.swift` | 通过 DDC/CI 读写显示器自身的设置（锐利度、输入源） |
 | `Bridge.h` | 声明苹果没有公开的虚拟显示器接口 |
 | `Info.plist` | App 信息（只在菜单栏显示，不出现在程序坞里） |
 | `build.sh` | 编译出同时支持 Apple 芯片和 Intel 的版本，打包成 `build/Crisp.app` |
@@ -93,7 +94,7 @@ cp -R build/Crisp.app /Applications/
 
 **Install:** download `Crisp.zip` from Releases and move `Crisp.app` to Applications. The app is ad-hoc signed, not notarized. On first launch, allow it under System Settings → Privacy & Security, or run `xattr -dr com.apple.quarantine /Applications/Crisp.app`. Requires macOS 14+. It is a universal binary for Apple silicon and Intel.
 
-**Use:** click the menu bar icon to choose a scaled resolution (2560 × 1440 down to 1600 × 900), disable HiDPI, adjust the monitor's own sharpness over DDC/CI (Apple silicon only), toggle font smoothing (turning it off gives thinner, sharper text on scaled displays), toggle launch at login, or quit.
+**Use:** click the menu bar icon to choose a scaled resolution (2560 × 1440 down to 1600 × 900), disable HiDPI, switch the monitor's input source (global hotkey ⌃⌥⌘I toggles between this Mac and another input), adjust the monitor's own sharpness over DDC/CI (Apple silicon only), toggle font smoothing (turning it off gives thinner, sharper text on scaled displays), toggle launch at login, or quit.
 
 **Build:** `./build.sh` (needs Xcode Command Line Tools).
 
