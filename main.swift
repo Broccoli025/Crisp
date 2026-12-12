@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var physicalName = ""
     var enabled = true
     var pendingCheck: DispatchWorkItem?
+    var targetHz: Double = 0
     var lastError = ""
     // 显示器锐利度（通过 DDC 读取；nil 表示不支持或还没读到）
     var sharpness: Int?
@@ -28,6 +29,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var chosenWidth: Int {
         get { let v = UserDefaults.standard.integer(forKey: "chosenWidth"); return v == 0 ? 2048 : v }
         set { UserDefaults.standard.set(newValue, forKey: "chosenWidth") }
+    }
+
+    // 刷新率：0 表示沿用显示器当前的刷新率
+    var preferredHz: Double {
+        get { UserDefaults.standard.double(forKey: "refreshRate") }
+        set { UserDefaults.standard.set(newValue, forKey: "refreshRate") }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -79,6 +86,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         var hz = CGDisplayCopyDisplayMode(pid)?.refreshRate ?? 60
         if hz <= 0 { hz = 60 }
+        if preferredHz > 0, let r = physicalRates().first(where: { abs($0 - preferredHz) < 0.5 }) { hz = r }
+        targetHz = hz
         var mm = CGDisplayScreenSize(pid)
         if mm.width < 10 { mm = CGSize(width: 597, height: 336) }
 
@@ -106,6 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self, self.virtualDisplay != nil else { return }
             self.applyMode(width: self.chosenWidth)
             self.mirror()
+            self.applyPhysicalRate()
             self.rebuildMenu()
         }
     }
@@ -119,6 +129,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         CGConfigureDisplayOrigin(cfg, vd.displayID, Int32(b.origin.x), Int32(b.origin.y))
         let r = CGCompleteDisplayConfiguration(cfg, .forSession)
         if r != .success { lastError = L("镜像失败（错误 \(r.rawValue)）", "Mirroring failed (error \(r.rawValue))") }
+    }
+
+    // 外接显示器在原生分辨率下的全部模式（例如 2560×1440 的 180 / 165 / 144 / 120 / 60 Hz）
+    func physicalNativeModes() -> [CGDisplayMode] {
+        guard physicalID != 0 else { return [] }
+        let opts = [kCGDisplayShowDuplicateLowResolutionModes: kCFBooleanTrue] as CFDictionary
+        let all = (CGDisplayCopyAllDisplayModes(physicalID, opts) as? [CGDisplayMode]) ?? []
+        let oneX = all.filter { $0.width == $0.pixelWidth && $0.refreshRate > 0 }   // 只看 1 倍的真实模式
+        let base = oneX.isEmpty ? all.filter { $0.refreshRate > 0 } : oneX
+        guard let native = base.max(by: { $0.pixelWidth * $0.pixelHeight < $1.pixelWidth * $1.pixelHeight }) else { return [] }
+        return base.filter { $0.pixelWidth == native.pixelWidth && $0.pixelHeight == native.pixelHeight }
+    }
+
+    func physicalRates() -> [Double] {
+        Array(Set(physicalNativeModes().map { $0.refreshRate.rounded() })).sorted(by: >)
+    }
+
+    // 让外接显示器实际使用 targetHz。刷新率越高，线材要传的数据越多；
+    // 转接线带宽不够时会出现发紫、雪花一样的乱码，这时调低一档就好。
+    func applyPhysicalRate() {
+        guard virtualDisplay != nil, physicalID != 0, targetHz > 0 else { return }
+        if let cur = CGDisplayCopyDisplayMode(physicalID)?.refreshRate, abs(cur - targetHz) < 0.5 { return }
+        guard let m = physicalNativeModes().first(where: { abs($0.refreshRate - targetHz) < 0.5 }) else { return }
+        var cfg: CGDisplayConfigRef?
+        guard CGBeginDisplayConfiguration(&cfg) == .success else { return }
+        CGConfigureDisplayWithDisplayMode(cfg, physicalID, m, nil)
+        CGCompleteDisplayConfiguration(cfg, .forSession)
     }
 
     func hiDPIModes() -> [CGDisplayMode] {
@@ -167,6 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } else if CGDisplayMirrorsDisplay(physicalID) != vd.displayID {
                 mirror()                         // 镜像被打断，重新接上
             }
+            applyPhysicalRate()                  // 唤醒后系统可能把刷新率改回去
             refreshSharpness()                   // 顺便刷新锐利度
         } else if enabled && !ext.isEmpty {
             setup()                              // 显示器插回来了
@@ -207,6 +245,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         toggle.target = self
         menu.addItem(toggle)
 
+        let rates = virtualDisplay != nil ? physicalRates() : []
+        if !rates.isEmpty {
+            let cur = CGDisplayCopyDisplayMode(physicalID)?.refreshRate ?? targetHz
+            let item = NSMenuItem(title: L("刷新率：\(Int(cur.rounded())) Hz", "Refresh Rate: \(Int(cur.rounded())) Hz"), action: nil, keyEquivalent: "")
+            let sub = NSMenu()
+            for r in rates {
+                let it = NSMenuItem(title: "\(Int(r)) Hz", action: #selector(pickRate(_:)), keyEquivalent: "")
+                it.target = self
+                it.tag = Int(r)
+                it.state = abs(r - cur) < 0.5 ? .on : .off
+                sub.addItem(it)
+            }
+            sub.addItem(.separator())
+            sub.addItem(NSMenuItem(title: L("画面偶尔发紫、出现雪花或乱码时，调低一档", "Lower this if the screen flashes purple or shows noise"), action: nil, keyEquivalent: ""))
+            item.submenu = sub
+            menu.addItem(item)
+        }
+
         if let v = sharpness {
             let item = NSMenuItem(title: L("显示器锐利度：\(v)", "Monitor Sharpness: \(v)"), action: nil, keyEquivalent: "")
             let sub = NSMenu()
@@ -244,6 +300,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func pick(_ sender: NSMenuItem) {
         chosenWidth = sender.tag
         if virtualDisplay == nil { enabled = true; setup() } else { applyMode(width: sender.tag); rebuildMenu() }
+    }
+
+    @objc func pickRate(_ sender: NSMenuItem) {
+        preferredHz = Double(sender.tag)
+        guard virtualDisplay != nil else { return }
+        // 虚拟屏的刷新率要和显示器一致，否则画面会一顿一顿的，所以重建一次虚拟屏
+        teardown()
+        rebuildMenu()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.setup() }
     }
 
     @objc func toggleEnabled() {

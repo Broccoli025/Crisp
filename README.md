@@ -26,6 +26,7 @@ macOS 只给 Retina 屏和 4K 屏提供“更大字体、依然清晰”的缩�
 
 - 选择缩放分辨率：2560 × 1440、2304 × 1296、2048 × 1152（默认）、1920 × 1080、1600 × 900。分辨率越低，文字越大，画面都保持清晰；
 - 停用 HiDPI：显示器恢复原样，程序不退出；
+- 刷新率：列出显示器在原生分辨率下支持的刷新率（例如 180 / 165 / 144 / 120 / 60 Hz），选好后下次启动也保持；
 - 显示器锐利度：直接调整显示器自身的锐利度设置（通过 DDC/CI 控制通道，只支持 Apple 芯片的 Mac 和支持 DDC 的显示器，不支持时这一项不显示）；
 - 字体平滑：系统默认会把文字笔画描粗一点。关掉后文字更细、边缘更锐利，适合缩放过的外接屏。这是系统设置，改完需要重新打开各个 App 才生效；
 - 登录时启动：打开或关闭开机自动启动；
@@ -81,6 +82,7 @@ cp -R build/Crisp.app /Applications/
 - 用的是苹果没有公开的接口，以后 macOS 升级可能会失效。失效时退出程序，显示器就会恢复原样。
 - 在系统设置的“显示器”里，会多出一个叫“Crisp 显示器名”的显示器，这是那块虚拟屏，属于正常现象。
 - 目前一次只处理一台外接显示器（找到的第一台）。
+- **画面偶尔发紫、出现雪花或乱码**：这通常不是 Crisp 造成的，而是线材带宽不够。刷新率越高，每秒要传的数据越多，2560×1440 @ 180Hz 需要约 709 MHz 的像素时钟，已经超过 HDMI 2.0 的上限（600 MHz），用 USB-C 转 HDMI 线时很容易出错。在菜单“刷新率”里调到 144 Hz（约 582 MHz）或 120 Hz 一般就好了；换成 USB-C 转 DisplayPort 线也能解决。
 - 实际测试过的只有：Apple M4，macOS 26.6.2，显示器 2560×1440 @ 180Hz。Intel 芯片和更早的 macOS 版本能编译通过，但没有实机测试过。
 
 ## 许可证
@@ -97,13 +99,15 @@ cp -R build/Crisp.app /Applications/
 
 **Install:** download `Crisp.zip` from Releases and move `Crisp.app` to Applications. The app is ad-hoc signed, not notarized. On first launch, allow it under System Settings → Privacy & Security, or run `xattr -dr com.apple.quarantine /Applications/Crisp.app`. Requires macOS 14+. It is a universal binary for Apple silicon and Intel.
 
-**Use:** click the menu bar icon to choose a scaled resolution (2560 × 1440 down to 1600 × 900), disable HiDPI, adjust the monitor's own sharpness over DDC/CI (Apple silicon only), toggle font smoothing (turning it off gives thinner, sharper text on scaled displays), toggle launch at login, or quit.
+**Use:** click the menu bar icon to choose a scaled resolution (2560 × 1440 down to 1600 × 900), disable HiDPI, pick the refresh rate, adjust the monitor's own sharpness over DDC/CI (Apple silicon only), toggle font smoothing (turning it off gives thinner, sharper text on scaled displays), toggle launch at login, or quit.
 
 **Switching between computers:** input switching now lives in a separate app, [Hop](https://github.com/Broccoli025/Hop).
 
 **Language:** the menus follow the system language (Chinese or English).
 
 **Build:** `./build.sh` (needs Xcode Command Line Tools).
+
+**Purple flashes or noise on screen?** This is usually the cable, not Crisp. 2560×1440 @ 180 Hz needs a ~709 MHz pixel clock, above HDMI 2.0's 600 MHz limit, so USB-C-to-HDMI cables can drop bits. Choose 144 Hz (~582 MHz) or 120 Hz under Refresh Rate, or use a USB-C-to-DisplayPort cable.
 
 **Caveats:** Crisp relies on a private API and may break in future macOS releases. It handles one external display at a time. It has only been tested on an M4 Mac running macOS 26.6.2.
 
