@@ -32,7 +32,9 @@ macOS 只给 Retina 屏和 4K 屏提供“更大字体、依然清晰”的缩�
 - 登录时启动：打开或关闭开机自动启动；
 - 退出 Crisp：显示器恢复原样。
 
-拔掉显示器、电脑睡眠再唤醒后，程序会自己重新接上。
+拔掉显示器、电脑睡眠再唤醒后，程序会自己重新接上。唤醒时显示器的信号常会在几秒内断开又接上几次，Crisp 会等它稳定下来再检查，只在镜像确实断了的时候才重新设置；显示器连续 10 秒不在线，才当作真的拔掉了。
+
+Crisp 做过的每一步（创建或释放虚拟屏、设置镜像、睡眠和唤醒）都记在 `~/Library/Logs/Crisp.log` 里，出问题时可以对照时间查看。
 
 ### 怎么选最清晰
 
@@ -70,7 +72,7 @@ cp -R build/Crisp.app /Applications/
 
 | 文件 | 作用 |
 |---|---|
-| `main.swift` | 主程序：创建虚拟屏、设置镜像、菜单栏菜单、应对插拔和唤醒 |
+| `main.swift` | 主程序：创建虚拟屏、设置镜像、菜单栏菜单、应对插拔和唤醒、写运行记录 |
 | `DDC.swift` | 通过 DDC/CI 读写显示器自身的设置（锐利度） |
 | `Bridge.h` | 声明苹果没有公开的虚拟显示器接口 |
 | `Info.plist` | App 信息（只在菜单栏显示，不出现在程序坞里） |
@@ -82,7 +84,7 @@ cp -R build/Crisp.app /Applications/
 - 用的是苹果没有公开的接口，以后 macOS 升级可能会失效。失效时退出程序，显示器就会恢复原样。
 - 在系统设置的“显示器”里，会多出一个叫“Crisp 显示器名”的显示器，这是那块虚拟屏，属于正常现象。
 - 目前一次只处理一台外接显示器（找到的第一台）。
-- **画面偶尔发紫、出现雪花或乱码**：这通常不是 Crisp 造成的，而是线材带宽不够。刷新率越高，每秒要传的数据越多，2560×1440 @ 180Hz 需要约 709 MHz 的像素时钟，已经超过 HDMI 2.0 的上限（600 MHz），用 USB-C 转 HDMI 线时很容易出错。在菜单“刷新率”里调到 144 Hz（约 582 MHz）或 120 Hz 一般就好了；换成 USB-C 转 DisplayPort 线也能解决。
+- **画面偶尔发紫、出现雪花或乱码**：显示器每重新同步一次信号，画面就可能闪一下紫色。2.2 及更早的版本在每次唤醒时会把虚拟屏拆掉重建、连续改好几次显示器设置，所以闪得多，还可能让程序坞消失、截图工具失灵；2.3 起已改掉。如果平时使用中仍然会闪，那是线材带宽不够。刷新率越高，每秒要传的数据越多，2560×1440 @ 180Hz 需要约 709 MHz 的像素时钟，已经超过 HDMI 2.0 的上限（600 MHz），用 USB-C 转 HDMI 线时很容易出错。在菜单“刷新率”里调到 144 Hz（约 582 MHz）或 120 Hz 一般就好了；换成 USB-C 转 DisplayPort 线也能解决。
 - 实际测试过的只有：Apple M4，macOS 26.6.2，显示器 2560×1440 @ 180Hz。Intel 芯片和更早的 macOS 版本能编译通过，但没有实机测试过。
 
 ## 许可证
@@ -107,7 +109,7 @@ cp -R build/Crisp.app /Applications/
 
 **Build:** `./build.sh` (needs Xcode Command Line Tools).
 
-**Purple flashes or noise on screen?** This is usually the cable, not Crisp. 2560×1440 @ 180 Hz needs a ~709 MHz pixel clock, above HDMI 2.0's 600 MHz limit, so USB-C-to-HDMI cables can drop bits. Choose 144 Hz (~582 MHz) or 120 Hz under Refresh Rate, or use a USB-C-to-DisplayPort cable.
+**Purple flashes or noise on screen?** Every time the monitor re-syncs its signal it may flash purple. Versions up to 2.2 destroyed and re-created the virtual display on every wake, which caused several re-syncs in a row and could leave the Dock or screenshot tools confused; 2.3 waits for the display to settle and only re-mirrors when needed (actions are logged to `~/Library/Logs/Crisp.log`). If it still flashes during normal use, it is the cable. 2560×1440 @ 180 Hz needs a ~709 MHz pixel clock, above HDMI 2.0's 600 MHz limit, so USB-C-to-HDMI cables can drop bits. Choose 144 Hz (~582 MHz) or 120 Hz under Refresh Rate, or use a USB-C-to-DisplayPort cable.
 
 **Caveats:** Crisp relies on a private API and may break in future macOS releases. It handles one external display at a time. It has only been tested on an M4 Mac running macOS 26.6.2.
 
